@@ -111,7 +111,13 @@
     .screen-share-heading p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
     .screen-share-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
     .screen-share-status { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
-    .screen-preview { display: block; width: 100%; max-height: 70vh; margin-top: 12px; border: 1px solid var(--line); background: #171717; object-fit: contain; }
+    .screen-preview-wrap { position: relative; margin-top: 12px; }
+    .screen-preview { display: block; width: 100%; max-height: 70vh; border: 1px solid var(--line); background: #171717; object-fit: contain; }
+    .screen-preview-analysis { position: absolute; top: 12px; right: 12px; width: min(320px, 48%); max-height: calc(70vh - 24px); overflow: auto; border: 1px solid #166534; border-radius: 4px; padding: 9px; background: rgb(255 255 255 / 94%); box-shadow: 0 2px 9px rgb(0 0 0 / 24%); font-size: 12px; }
+    .screen-preview-analysis strong { display: block; margin-bottom: 6px; }
+    .screen-preview-moves { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+    .screen-preview-move { display: flex; justify-content: space-between; gap: 8px; border-radius: 2px; padding: 3px 5px; background: linear-gradient(90deg, #f0fdf4, #ffffff); }
+    .screen-preview-move.recommended { background: linear-gradient(90deg, #166534, #14532d); color: #ffffff; font-weight: 700; }
 
     .game-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 18px 0 14px; }
     .game-heading h2 { margin: 0; font-size: 19px; }
@@ -155,7 +161,7 @@
     .right-column { display: grid; gap: 16px; }
     .section-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 11px; font-size: 16px; }
     .section-title .muted { color: var(--muted); font-size: 12px; font-weight: 400; }
-    .move-list { display: grid; max-height: 370px; overflow: auto; gap: 3px; padding-right: 2px; }
+    .move-list { display: grid; gap: 3px; padding-right: 2px; }
     .move-row { display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; align-items: center; }
     .move-number { color: var(--muted); text-align: right; font: 12px ui-monospace, monospace; }
     .move-cell {
@@ -175,6 +181,13 @@
     .move-cell:hover { background: #e5e7eb; }
     .move-cell.active { border-color: var(--blue); background: #dbeafe; }
     .move-cell .grade { color: var(--muted); font: 700 11px/1.2 Arial, Helvetica, sans-serif; }
+    .move-cell.quality-best, .move-cell.quality-great { background: linear-gradient(90deg, #bbf7d0 0%, #f0fdf4 44%, #ffffff 100%); }
+    .move-cell.quality-good { background: linear-gradient(90deg, #d9f99d 0%, #f7fee7 44%, #ffffff 100%); }
+    .move-cell.quality-inaccuracy { background: linear-gradient(90deg, #fde68a 0%, #fffbeb 44%, #ffffff 100%); }
+    .move-cell.quality-mistake { background: linear-gradient(90deg, #fdba74 0%, #fff7ed 44%, #ffffff 100%); }
+    .move-cell.quality-blunder { background: linear-gradient(90deg, #fecaca 0%, #fef2f2 44%, #ffffff 100%); }
+    .move-cell.quality-brilliant { background: linear-gradient(90deg, #166534 0%, #ffffff 46%, #ffffff 100%); }
+    .move-cell.quality-brilliant .grade { border-radius: 3px; padding: 2px 4px; background: #166534; color: #ffffff; }
     .grade.great, .grade.best { color: #166534; }
     .grade.good { color: #3f6212; }
     .grade.inaccuracy { color: var(--gold); }
@@ -186,10 +199,12 @@
     .eval-main span { color: var(--muted); font-size: 13px; }
     .best-list { display: grid; gap: 6px; }
     .best-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; border: 1px solid #e5e7eb; border-radius: 3px; padding: 8px; background: #ffffff; }
+    .best-row.recommended { border-color: #166534; background: linear-gradient(90deg, #dcfce7, #ffffff 75%); }
     .best-rank { color: var(--muted); font: 12px ui-monospace, monospace; }
     .best-san { font: 700 14px ui-monospace, monospace; }
     .best-line { display: block; color: var(--muted); font: 12px ui-monospace, monospace; }
     .best-score { color: var(--text); font: 12px ui-monospace, monospace; }
+    .brilliant-label { display: inline-block; margin-left: 6px; border-radius: 3px; padding: 1px 5px; background: #166534; color: #ffffff; font: 700 10px/1.5 Arial, Helvetica, sans-serif; vertical-align: 1px; }
     .engine-status { color: var(--muted); font-size: 13px; }
     .analysis-actions { margin-top: 12px; }
     .progress { height: 4px; overflow: hidden; margin-top: 11px; border-radius: 2px; background: #e5e7eb; }
@@ -215,6 +230,7 @@
       .game-heading { align-items: flex-start; flex-direction: column; }
       .spectator-frame { height: 72vw; min-height: 340px; }
       .screen-share-heading { align-items: flex-start; flex-direction: column; }
+      .screen-preview-analysis { top: 7px; right: 7px; width: min(250px, 65%); max-height: 65vh; padding: 6px; font-size: 11px; }
     }
   </style>
 </head>
@@ -261,16 +277,22 @@
       <div class="screen-share-heading">
         <div>
           <h2 id="screen-share-title">Watch a browser tab</h2>
-          <p>Choose your Chess.com tab. Start at move 1, then scroll down and read more as needed. OCR downloads on first use; screen images stay in this page. Review the PGN before analysis.</p>
+          <p>Choose your Chess.com tab once. OCR starts after you allow sharing and checks every 3 seconds. It reads visible move notation, not board pieces. Start at move 1 and scroll the move list as needed. The top-7 overlay appears on this page’s preview, not on Chess.com.</p>
         </div>
         <div class="screen-share-actions">
           <button id="choose-tab" class="secondary" type="button">Choose a tab</button>
-          <button id="read-screen-moves" class="secondary" type="button" disabled>Read visible moves</button>
+          <button id="read-screen-moves" class="secondary" type="button" disabled>Scan now</button>
           <button id="stop-tab-share" class="quiet hidden" type="button">Stop watching</button>
         </div>
       </div>
-      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">No tab selected. Captured frames stay in this page; OCR reads visible notation, not the board pieces.</p>
-      <video id="screen-preview" class="screen-preview hidden" autoplay muted playsinline></video>
+      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">No tab selected. Automatic scanning requires browser permission and an internet connection to load OCR.</p>
+      <div class="screen-preview-wrap">
+        <video id="screen-preview" class="screen-preview hidden" autoplay muted playsinline></video>
+        <aside id="screen-preview-analysis" class="screen-preview-analysis hidden" aria-label="Top seven Stockfish moves">
+          <strong>Stockfish top 7 · live position</strong>
+          <ol id="screen-preview-moves" class="screen-preview-moves"></ol>
+        </aside>
+      </div>
     </section>
 
     <section id="live-spectator" class="card spectator hidden" aria-label="Chess.com game spectator">
@@ -323,10 +345,10 @@
           </section>
 
           <section class="card">
-            <h3 class="section-title">Best moves <span id="best-context" class="muted">top 5 · engine analysis</span></h3>
+            <h3 class="section-title">Best moves <span id="best-context" class="muted">top 7 · engine analysis</span></h3>
             <div class="eval-main"><strong id="current-eval">—</strong><span id="eval-description">Analyze a position to see its evaluation.</span></div>
             <div id="best-list" class="best-list">
-              <div class="empty-state">Choose a position, then analyze it to see the engine's top 5 moves.</div>
+              <div class="empty-state">Choose a position, then analyze it to see the engine's top 7 moves.</div>
             </div>
             <div class="analysis-actions">
               <button id="analyze-position" class="secondary" type="button">Analyze this position</button>
@@ -336,7 +358,7 @@
           </section>
         </div>
       </div>
-      <p class="footnote">Move grades compare the position before and after each move at the selected engine depth. Evaluations are estimates; deeper analysis can change them.</p>
+      <p class="footnote">Move grades compare evaluations before and after each move. “Brilliant” marks a move matching Stockfish’s top line in this position; it is a custom label, not Chess.com’s official grade or a promise to win.</p>
     </section>
   </main>
 
@@ -356,6 +378,7 @@
         positions: [],
         moves: [],
         evaluations: [],
+        screenEvaluationCache: new Map(),
         cursor: 0,
         flipped: false,
         worker: null,
@@ -366,7 +389,16 @@
         analysisToken: 0,
         fullAnalysisRunning: false,
         ocrLoad: null,
+        ocrWorker: null,
+        ocrWorkerLoad: null,
         screenMoveRows: [],
+        screenScanTimer: null,
+        screenScanBusy: false,
+        screenHasMoves: false,
+        screenGamePgn: "",
+        loadedScreenPgn: "",
+        queuedScreenPgn: "",
+        liveScreenMode: false,
         selectedGameUrl: "",
         spectatorGameId: null,
         screenStream: null
@@ -381,9 +413,12 @@
       const stopTabShare = (message = "Screen sharing stopped.") => {
         const stream = state.screenStream;
         state.screenStream = null;
+        if (state.screenScanTimer) clearInterval(state.screenScanTimer);
+        state.screenScanTimer = null;
         if (stream) stream.getTracks().forEach((track) => track.stop());
         $("#screen-preview").srcObject = null;
         $("#screen-preview").classList.add("hidden");
+        $("#screen-preview-analysis").classList.add("hidden");
         $("#stop-tab-share").classList.add("hidden");
         $("#read-screen-moves").disabled = true;
         $("#choose-tab").textContent = "Choose a tab";
@@ -406,6 +441,10 @@
           const previousStream = state.screenStream;
           state.screenStream = stream;
           state.screenMoveRows = [];
+          state.screenHasMoves = false;
+          state.screenGamePgn = "";
+          state.loadedScreenPgn = "";
+          state.queuedScreenPgn = "";
           $("#screen-preview").srcObject = stream;
           $("#screen-preview").classList.remove("hidden");
           $("#stop-tab-share").classList.remove("hidden");
@@ -420,7 +459,8 @@
           }
           try {
             await $("#screen-preview").play();
-            $("#screen-share-status").textContent = "Watching the selected tab locally. Stop sharing at any time.";
+            $("#screen-share-status").textContent = "Automatic scan starting. Show the move list from move 1, then scroll through it in order.";
+            startScreenScan(stream);
           } catch (error) {
             $("#screen-share-status").textContent = `Tab selected, but its preview could not start: ${error.message}`;
           }
@@ -451,6 +491,20 @@
           throw error;
         });
         return state.ocrLoad;
+      };
+
+      const ensureOcrWorker = async () => {
+        if (state.ocrWorker) return state.ocrWorker;
+        if (state.ocrWorkerLoad) return state.ocrWorkerLoad;
+        state.ocrWorkerLoad = (async () => {
+          const ocr = await ensureOcr();
+          state.ocrWorker = await ocr.createWorker("eng");
+          return state.ocrWorker;
+        })().catch((error) => {
+          state.ocrWorkerLoad = null;
+          throw error;
+        });
+        return state.ocrWorkerLoad;
       };
 
       const normalizeOcrSan = (token) => {
@@ -513,16 +567,21 @@
         return pgn;
       };
 
-      const readScreenMoves = async () => {
-        const video = $("#screen-preview");
-        if (!state.screenStream || !video.videoWidth || !video.videoHeight) {
-          $("#screen-share-status").textContent = "Choose a tab and wait for its preview before reading moves.";
+      const scanScreenMoves = async (manual = false) => {
+        if (state.screenScanBusy) {
+          if (manual) $("#screen-share-status").textContent = "A screen scan is already running.";
           return;
         }
-        $("#read-screen-moves").disabled = true;
-        $("#screen-share-status").textContent = "Loading local OCR and reading the visible move list…";
+        const video = $("#screen-preview");
+        if (!state.screenStream || !video.videoWidth || !video.videoHeight) {
+          if (manual) $("#screen-share-status").textContent = "Choose a tab and wait for its preview before scanning.";
+          return;
+        }
+        const stream = state.screenStream;
+        state.screenScanBusy = true;
+        if (manual) $("#screen-share-status").textContent = "Reading visible move notation locally…";
         try {
-          const ocr = await ensureOcr();
+          const worker = await ensureOcrWorker();
           const canvas = document.createElement("canvas");
           const scale = Math.min(2, 2400 / video.videoWidth);
           canvas.width = Math.round(video.videoWidth * scale);
@@ -530,24 +589,57 @@
           const context = canvas.getContext("2d");
           if (!context) throw new Error("Couldn't prepare the screen image for OCR.");
           context.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const result = await ocr.recognize(canvas, "eng");
+          const result = await worker.recognize(canvas);
+          if (state.screenStream !== stream) return;
           const pgn = appendScreenRows(screenRowsFromText(result.data.text));
-          $("#pgn-input").value = pgn;
-          $("#pgn-details").open = true;
+          if (pgn !== state.screenGamePgn) {
+            state.screenGamePgn = pgn;
+            state.screenHasMoves = true;
+            $("#pgn-input").value = pgn;
+            $("#pgn-details").open = true;
+            state.queuedScreenPgn = pgn;
+            loadQueuedScreenGame();
+          }
           const lastMove = state.screenMoveRows[state.screenMoveRows.length - 1]?.number;
-          $("#screen-share-status").textContent = `Moves read locally through move ${lastMove}. Scroll down to capture more, or review the PGN below and choose Load PGN to analyze it.`;
-          $("#pgn-input").scrollIntoView({ behavior: "smooth", block: "center" });
+          $("#screen-share-status").textContent = `Auto-scanning visible notation · read through move ${lastMove}. Engine suggestions update when new moves are recognized.`;
+          if (manual) $("#pgn-input").scrollIntoView({ behavior: "smooth", block: "center" });
         } catch (error) {
-          $("#screen-share-status").textContent = `Couldn't read the screen: ${error.message || String(error)}`;
+          if (manual || !error.message?.startsWith("No move notation")) {
+            $("#screen-share-status").textContent = `Couldn't read the screen: ${error.message || String(error)}`;
+          } else if (!state.screenHasMoves) {
+            $("#screen-share-status").textContent = "Auto-scanning the shared tab; waiting for a visible move list starting at move 1.";
+          }
         } finally {
-          $("#read-screen-moves").disabled = !state.screenStream;
+          state.screenScanBusy = false;
         }
       };
 
+      const startScreenScan = (stream) => {
+        if (state.screenScanTimer) clearInterval(state.screenScanTimer);
+        void scanScreenMoves();
+        state.screenScanTimer = setInterval(() => {
+          if (state.screenStream === stream) void scanScreenMoves();
+        }, 3000);
+      };
+
+      const loadQueuedScreenGame = () => {
+        if (state.pending || !state.queuedScreenPgn) return;
+        const pgn = state.queuedScreenPgn;
+        state.queuedScreenPgn = "";
+        if (pgn === state.loadedScreenPgn) return;
+        state.loadedScreenPgn = pgn;
+        loadGame(pgn, "Live screen analysis", null, { screenMode: true });
+      };
+
       const engineTabTitle = (lines) => {
-        const moves = lines.slice(0, 5).map((line) => line.sans?.[0]).filter(Boolean);
-        while (moves.length > 2 && moves.join(".").length > 32) moves.pop();
+        const moves = lines.slice(0, 7).map((line) => line.sans?.[0]).filter(Boolean);
         return moves.join(".") || "Chessboard";
+      };
+
+      const setTabTitle = (title) => {
+        document.title = title;
+        const titleElement = document.querySelector("title");
+        if (titleElement && titleElement.textContent !== title) titleElement.textContent = title;
       };
 
       const chessComUrl = (value) => {
@@ -764,15 +856,18 @@
         return { game: chess, positions, moves };
       };
 
-      const loadGame = (pgn, label, apiGame = null) => {
+      const loadGame = (pgn, label, apiGame = null, options = {}) => {
         const parsed = parsePgn(pgn);
         state.analysisToken++;
+        state.fullAnalysisRunning = false;
         state.game = parsed.game;
         state.positions = parsed.positions;
         state.moves = parsed.moves;
-        state.evaluations = Array(parsed.positions.length).fill(null);
-        state.cursor = 0;
+        state.liveScreenMode = options.screenMode === true;
+        state.evaluations = parsed.positions.map((fen) => state.liveScreenMode ? (state.screenEvaluationCache.get(fen) || null) : null);
+        state.cursor = state.liveScreenMode ? parsed.moves.length : 0;
         state.flipped = false;
+        $("#analyze-game").disabled = false;
         $("#game-section").classList.remove("hidden");
         $("#game-title").textContent = label || "Chess game";
         const headers = parsed.game.header();
@@ -780,7 +875,19 @@
         const black = apiGame?.black?.username || headers.Black || "Black";
         $("#player-label").textContent = `${white}  ·  White   vs   ${black}  ·  Black`;
         $("#move-count").textContent = `${parsed.moves.length} half-moves`;
-        $("#best-list").innerHTML = '<div class="empty-state">Click a move, then compare it with the engine&rsquo;s top 5 choices.</div>';
+        $("#best-list").innerHTML = '<div class="empty-state">Click a move, then compare it with the engine&rsquo;s top 7 choices.</div>';
+        const previewOverlay = $("#screen-preview-analysis");
+        const previewMoves = $("#screen-preview-moves");
+        if (state.liveScreenMode && state.screenStream) {
+          previewOverlay.classList.remove("hidden");
+          previewMoves.replaceChildren();
+          const waiting = document.createElement("li");
+          waiting.className = "screen-preview-move";
+          waiting.textContent = "Analyzing the latest position…";
+          previewMoves.append(waiting);
+        } else {
+          previewOverlay.classList.add("hidden");
+        }
         $("#current-eval").textContent = "—";
         $("#eval-description").textContent = "Analyze a position to see its evaluation.";
         $("#engine-status").textContent = "Engine starts when you analyze; an internet connection is needed to load it.";
@@ -789,7 +896,7 @@
         renderPosition();
         $("#game-section").scrollIntoView({ behavior: "smooth", block: "start" });
         $("#engine-status").textContent = "Loading Stockfish and finding the best moves…";
-        void analyzePosition();
+        void analyzePosition(state.liveScreenMode ? state.cursor : null);
       };
 
       const renderBoard = (fen) => {
@@ -851,11 +958,13 @@
             const san = document.createElement("span");
             san.textContent = move.san;
             button.append(san);
-            const grade = state.evaluations[moveIndex + 1]?.grade;
+            const enginePickedMove = state.evaluations[moveIndex]?.topMoves?.[0]?.sans?.[0] === move.san;
+            const grade = enginePickedMove ? "Brilliant" : state.evaluations[moveIndex + 1]?.grade;
             if (grade) {
+              button.classList.add(`quality-${grade.toLowerCase()}`);
               const badge = document.createElement("span");
               badge.className = `grade ${grade.toLowerCase()}`;
-              badge.textContent = grade;
+              badge.textContent = enginePickedMove ? "Brilliant" : grade;
               button.append(badge);
             }
             row.append(button);
@@ -913,6 +1022,7 @@
         const fen = state.positions[state.cursor];
         if (!fen) return;
         renderBoard(fen);
+        const liveAtEnd = state.liveScreenMode && state.cursor === state.moves.length;
         $("#position-label").textContent = state.cursor === 0 ? "Starting position" : `After ${Math.ceil(state.cursor / 2)}.${state.cursor % 2 ? "" : "…"} ${state.moves[state.cursor - 1]?.san || ""}`;
         $("#side-to-move").textContent = `${fen.split(" ")[1] === "w" ? "White" : "Black"} to move`;
         $("#first-move").disabled = state.cursor === 0;
@@ -920,33 +1030,37 @@
         $("#last-move").disabled = state.cursor === state.moves.length;
         $("#next-move").disabled = state.cursor === state.moves.length;
         const entry = state.evaluations[state.cursor];
-        const bestEntry = state.evaluations[Math.max(0, state.cursor - 1)];
-        const playedMove = state.cursor > 0 ? state.moves[state.cursor - 1] : null;
-        const bestTurn = state.positions[Math.max(0, state.cursor - 1)].split(" ")[1] === "w" ? "White" : "Black";
+        const bestIndex = liveAtEnd ? state.cursor : Math.max(0, state.cursor - 1);
+        const bestEntry = state.evaluations[bestIndex];
+        const playedMove = !liveAtEnd && state.cursor > 0 ? state.moves[state.cursor - 1] : null;
+        const bestTurn = state.positions[bestIndex].split(" ")[1] === "w" ? "White" : "Black";
         showEvaluation(entry?.score || null);
         $("#current-eval").textContent = formatScore(entry?.score);
         $("#eval-description").textContent = entry ? "Current position · White perspective" : "Analyze this position to see its evaluation.";
         renderMoves();
-        $("#best-context").textContent = playedMove
+        $("#best-context").textContent = liveAtEnd
+          ? `Live screen · ${bestTurn} to move · top 7`
+          : playedMove
           ? `${bestTurn} to move before ${playedMove.san}`
-          : `${bestTurn} to move · top 5`;
+          : `${bestTurn} to move · top 7`;
         $("#analyze-position").textContent = playedMove
           ? "Compare this move with best moves"
           : "Analyze this position";
         if (bestEntry?.topMoves) {
-          renderBestMoves(bestEntry.topMoves, playedMove, entry?.grade, bestTurn);
+          renderBestMoves(bestEntry.topMoves, playedMove, entry?.grade);
         } else {
-          document.title = "Chessboard";
-          $("#best-list").innerHTML = '<div class="empty-state">Click a move, then compare it with the engine&rsquo;s top 5 choices.</div>';
+          if (!liveAtEnd) setTabTitle("Chessboard");
+          $("#best-list").innerHTML = '<div class="empty-state">Click a move, then compare it with the engine&rsquo;s top 7 choices.</div>';
         }
       };
 
       const setCursor = (cursor) => {
         state.cursor = Math.max(0, Math.min(state.moves.length, cursor));
         renderPosition();
-        const searchCursor = Math.max(0, state.cursor - 1);
+        const liveAtEnd = state.liveScreenMode && state.cursor === state.moves.length;
+        const searchCursor = liveAtEnd ? state.cursor : Math.max(0, state.cursor - 1);
         if (state.engineReady && !state.pending && !state.evaluations[searchCursor]?.topMoves) {
-          void analyzePosition();
+          void analyzePosition(liveAtEnd ? state.cursor : null);
         }
       };
 
@@ -957,6 +1071,12 @@
         if (loss <= 160) return "Inaccuracy";
         if (loss <= 300) return "Mistake";
         return "Blunder";
+      };
+
+      const scoreMove = (before, after, mover) => {
+        if (!before || !after) return null;
+        const loss = mover === "w" ? before.cp - after.cp : after.cp - before.cp;
+        return gradeMove(Math.max(0, loss));
       };
 
       const ensureEngine = async () => {
@@ -1005,8 +1125,10 @@
 
       const onEngineMessage = (line) => {
         if (line === "uciok" && state.pending?.kind === "ready") {
-          state.pending.resolve();
+          const ready = state.pending;
           state.pending = null;
+          ready.resolve();
+          loadQueuedScreenGame();
           return;
         }
         const pending = state.pending;
@@ -1022,13 +1144,14 @@
             const currentLines = pending.lines
               .filter(Boolean)
               .map((engineLine) => ({ sans: pvToSan(pending.fen, engineLine.pv) }));
-            document.title = engineTabTitle(currentLines);
+            setTabTitle(engineTabTitle(currentLines));
           }
           return;
         }
         if (line.startsWith("bestmove")) {
           const lines = pending.lines;
           state.pending = null;
+          loadQueuedScreenGame();
           pending.resolve(lines);
         }
       };
@@ -1068,11 +1191,13 @@
       };
 
       const renderBestMoves = (lines, playedMove = null, playedGrade = null) => {
-        document.title = engineTabTitle(lines);
+        setTabTitle(engineTabTitle(lines));
         const fragment = document.createDocumentFragment();
-        lines.slice(0, 5).forEach((line, index) => {
+        const previewFragment = document.createDocumentFragment();
+        lines.slice(0, 7).forEach((line, index) => {
           const row = document.createElement("div");
           row.className = "best-row";
+          if (index === 0) row.classList.add("recommended");
           const rank = document.createElement("span");
           rank.className = "best-rank";
           rank.textContent = `${index + 1}.`;
@@ -1080,6 +1205,12 @@
           moveText.className = "best-san";
           const sans = line.sans || [];
           moveText.textContent = `${sans[0] || "—"}${playedMove?.san === sans[0] ? "  ·  played" : ""}`;
+          if (index === 0) {
+            const brilliant = document.createElement("span");
+            brilliant.className = "brilliant-label";
+            brilliant.textContent = "BRILLIANT PICK";
+            moveText.append(brilliant);
+          }
           const continuation = document.createElement("small");
           continuation.className = "best-line";
           continuation.textContent = [
@@ -1092,8 +1223,16 @@
           score.textContent = formatScore(line.whiteScore);
           row.append(rank, moveText, score);
           fragment.append(row);
+          const previewRow = document.createElement("li");
+          previewRow.className = `screen-preview-move${index === 0 ? " recommended" : ""}`;
+          const previewMove = document.createElement("span");
+          previewMove.textContent = `${index + 1}. ${sans[0] || "—"}${index === 0 ? " · BRILLIANT PICK" : ""}`;
+          const previewScore = document.createElement("span");
+          previewScore.textContent = formatScore(line.whiteScore);
+          previewRow.append(previewMove, previewScore);
+          previewFragment.append(previewRow);
         });
-        if (playedMove && !lines.slice(0, 5).some((line) => line.sans?.[0] === playedMove.san)) {
+        if (playedMove && !lines.slice(0, 7).some((line) => line.sans?.[0] === playedMove.san)) {
           const row = document.createElement("div");
           row.className = "best-row";
           const rank = document.createElement("span");
@@ -1104,7 +1243,7 @@
           moveText.textContent = `${playedMove.san} · played`;
           const continuation = document.createElement("small");
           continuation.className = "best-line";
-          continuation.textContent = playedGrade ? `${playedGrade} · outside top 5` : "Outside the engine's top 5";
+          continuation.textContent = playedGrade ? `${playedGrade} · outside top 7` : "Outside the engine's top 7";
           moveText.append(continuation);
           const score = document.createElement("span");
           score.className = "best-score";
@@ -1117,21 +1256,28 @@
         } else {
           $("#best-list").replaceChildren(fragment);
         }
+        if (state.liveScreenMode && state.screenStream) {
+          $("#screen-preview-moves").replaceChildren(previewFragment);
+          $("#screen-preview-analysis").classList.remove("hidden");
+        } else {
+          $("#screen-preview-analysis").classList.add("hidden");
+        }
       };
 
-      const analyzePosition = async () => {
+      const analyzePosition = async (positionIndex = null) => {
         if (!state.game) return;
         const token = state.analysisToken;
         const cursor = state.cursor;
-        const searchCursor = Math.max(0, cursor - 1);
+        const searchCursor = positionIndex === null ? Math.max(0, cursor - 1) : positionIndex;
         const fen = state.positions[searchCursor];
         $("#analyze-position").disabled = true;
         if (!state.fullAnalysisRunning) $("#analyze-game").disabled = true;
         $("#engine-status").textContent = "Analyzing this position…";
-        document.title = "Chessboard";
+        if (!state.liveScreenMode || positionIndex === null) setTabTitle("Chessboard");
         try {
           await ensureEngine();
-          const result = await engineSearch(fen, 5, 12);
+          if (token !== state.analysisToken || cursor !== state.cursor) return;
+          const result = await engineSearch(fen, 7, 12);
           if (token !== state.analysisToken || cursor !== state.cursor) return;
           const topMoves = result.map((line) => ({
             ...line,
@@ -1139,24 +1285,47 @@
             sans: pvToSan(fen, line.pv)
           }));
           const score = topMoves[0]?.score || null;
-          state.evaluations[searchCursor] = {
+          const evaluation = {
             ...state.evaluations[searchCursor],
             score: score ? whitePerspective(score, fen) : null,
             topMoves
           };
+          if (positionIndex !== null && searchCursor > 0) {
+            evaluation.grade = scoreMove(
+              state.evaluations[searchCursor - 1]?.score,
+              evaluation.score,
+              state.moves[searchCursor - 1]?.color
+            ) || evaluation.grade;
+          }
+          state.evaluations[searchCursor] = evaluation;
+          if (state.liveScreenMode) state.screenEvaluationCache.set(fen, evaluation);
+          renderMoves();
           if (cursor === searchCursor) {
             $("#current-eval").textContent = formatScore(state.evaluations[cursor].score);
             $("#eval-description").textContent = "Current position · White perspective";
             showEvaluation(state.evaluations[cursor].score);
           }
-          const playedMove = cursor > 0 ? state.moves[cursor - 1] : null;
+          const playedMove = positionIndex === null && cursor > 0 ? state.moves[cursor - 1] : null;
           renderBestMoves(topMoves, playedMove, state.evaluations[cursor]?.grade);
-          $("#engine-status").textContent = "Analysis complete · Stockfish 10 · depth 12.";
+          $("#engine-status").textContent = "Analysis complete · Stockfish 10 · top 7 · depth 12.";
         } catch (error) {
-          $("#engine-status").textContent = error.message;
+          if (token === state.analysisToken) $("#engine-status").textContent = error.message;
         } finally {
-          $("#analyze-position").disabled = false;
-          if (!state.fullAnalysisRunning) $("#analyze-game").disabled = false;
+          if (token === state.analysisToken) {
+            $("#analyze-position").disabled = false;
+            if (!state.fullAnalysisRunning) $("#analyze-game").disabled = false;
+          }
+          loadQueuedScreenGame();
+          if (token === state.analysisToken && cursor !== state.cursor && !state.pending && !state.fullAnalysisRunning) {
+            const liveAtEnd = state.liveScreenMode && state.cursor === state.moves.length;
+            const searchIndex = liveAtEnd ? state.cursor : Math.max(0, state.cursor - 1);
+            if (!state.evaluations[searchIndex]?.topMoves) {
+              void analyzePosition(liveAtEnd ? state.cursor : null);
+            }
+          }
+          if (state.liveScreenMode && token === state.analysisToken && cursor === state.cursor && !state.fullAnalysisRunning) {
+            void analyzeEveryMove();
+          }
         }
       };
 
@@ -1169,6 +1338,7 @@
         $("#progress-bar").style.width = "0%";
         try {
           await ensureEngine();
+          if (token !== state.analysisToken) return;
           const total = state.positions.length;
           for (let index = 0; index < total; index++) {
             if (token !== state.analysisToken) return;
@@ -1183,13 +1353,9 @@
             if (index > 0) {
               const mover = state.moves[index - 1].color;
               const previous = state.evaluations[index - 1]?.score;
-              if (previous) {
-                const loss = mover === "w" ? previous.cp - score.cp : score.cp - previous.cp;
-                state.evaluations[index].grade = gradeMove(Math.max(0, loss));
-              } else {
-                state.evaluations[index].grade = "Good";
-              }
+              state.evaluations[index].grade = scoreMove(previous, score, mover) || "Good";
             }
+            if (state.liveScreenMode) state.screenEvaluationCache.set(state.positions[index], state.evaluations[index]);
             $("#progress-bar").style.width = `${Math.round(((index + 1) / total) * 100)}%`;
             renderMoves();
             if (state.cursor === index) {
@@ -1199,14 +1365,20 @@
             }
           }
           if (token === state.analysisToken) {
-            $("#engine-status").textContent = `Move analysis complete · ${state.moves.length} moves · depth 10. Click a move to see its top 5 alternatives.`;
-            if (!state.evaluations[Math.max(0, state.cursor - 1)]?.topMoves) await analyzePosition();
+            $("#engine-status").textContent = `Move analysis complete · ${state.moves.length} moves · depth 10. The selected position shows its top 7 alternatives.`;
+            const liveAtEnd = state.liveScreenMode && state.cursor === state.moves.length;
+            const currentPosition = liveAtEnd ? state.cursor : null;
+            const analysisIndex = currentPosition === null ? Math.max(0, state.cursor - 1) : currentPosition;
+            if (!state.evaluations[analysisIndex]?.topMoves) await analyzePosition(currentPosition);
           }
         } catch (error) {
-          $("#engine-status").textContent = error.message;
+          if (token === state.analysisToken) $("#engine-status").textContent = error.message;
         } finally {
-          state.fullAnalysisRunning = false;
-          if (token === state.analysisToken) $("#analyze-game").disabled = false;
+          if (token === state.analysisToken) {
+            state.fullAnalysisRunning = false;
+            $("#analyze-game").disabled = false;
+          }
+          loadQueuedScreenGame();
         }
       };
 
@@ -1234,11 +1406,14 @@
           setStatus(error.message, true);
         }
       });
-      $("#analyze-position").addEventListener("click", analyzePosition);
+      $("#analyze-position").addEventListener("click", () => {
+        const liveAtEnd = state.liveScreenMode && state.cursor === state.moves.length;
+        void analyzePosition(liveAtEnd ? state.cursor : null);
+      });
       $("#analyze-game").addEventListener("click", analyzeEveryMove);
       $("#choose-tab").addEventListener("click", chooseTabToWatch);
       $("#stop-tab-share").addEventListener("click", () => stopTabShare());
-      $("#read-screen-moves").addEventListener("click", readScreenMoves);
+      $("#read-screen-moves").addEventListener("click", () => scanScreenMoves(true));
       $("#first-move").addEventListener("click", () => setCursor(0));
       $("#prev-move").addEventListener("click", () => setCursor(state.cursor - 1));
       $("#next-move").addEventListener("click", () => setCursor(state.cursor + 1));
@@ -1255,6 +1430,7 @@
         }
       });
       window.addEventListener("beforeunload", () => {
+        if (state.ocrWorker) void state.ocrWorker.terminate();
         if (state.screenStream) state.screenStream.getTracks().forEach((track) => track.stop());
         if (state.worker) state.worker.terminate();
         if (state.workerUrl) URL.revokeObjectURL(state.workerUrl);
