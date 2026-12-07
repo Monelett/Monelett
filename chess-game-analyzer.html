@@ -251,11 +251,11 @@
 
     <section id="live-spectator" class="card spectator hidden" aria-label="Chess.com game spectator">
       <div class="spectator-heading">
-        <h2>Chess.com spectator</h2>
+        <h2 id="spectator-title">Chess.com spectator</h2>
         <a id="open-chess-game" class="secondary" target="_blank" rel="noopener noreferrer">Open on Chess.com</a>
       </div>
       <iframe id="spectator-frame" class="spectator-frame" title="Chess.com game spectator" allowtransparency="true" loading="lazy"></iframe>
-      <p class="footnote">This is Chess.com’s embedded board. Completed games can also be loaded below for move-by-move engine analysis.</p>
+      <p id="spectator-note" class="footnote">Open the original game on Chess.com if embedded viewing is unavailable.</p>
     </section>
 
     <section id="game-section" class="hidden">
@@ -401,12 +401,19 @@
         }
       };
 
-      const showSpectator = (gameUrl) => {
+      const showSpectator = (gameUrl, archivedGame = false) => {
         const game = gameRefFromUrl(gameUrl);
         if (!game) return false;
         state.spectatorGameId = game.id;
         $("#live-spectator").classList.remove("hidden");
-        $("#spectator-frame").src = `https://www.chess.com/emboard?id=${encodeURIComponent(game.id)}`;
+        $("#spectator-title").textContent = archivedGame ? "Chess.com game replay" : "Chess.com game";
+        $("#spectator-frame").src = archivedGame
+          ? `https://www.chess.com/emboard?id=${encodeURIComponent(game.id)}`
+          : game.url.href;
+        $("#spectator-frame").title = archivedGame ? "Chess.com game replay" : "Chess.com game page";
+        $("#spectator-note").textContent = archivedGame
+          ? "This completed game is embedded from Chess.com. Engine analysis uses its PGN."
+          : "This opens the exact Chess.com game page. If it cannot be shown here, use Open on Chess.com.";
         $("#open-chess-game").href = game.url.href;
         $("#live-spectator").scrollIntoView({ behavior: "smooth", block: "start" });
         return true;
@@ -530,7 +537,7 @@
 
       const loadChessComGame = async (game) => {
         if (!game.pgn) throw new Error("Chess.com did not include PGN notation for this game.");
-        if (game.url) showSpectator(game.url);
+        if (game.url) showSpectator(game.url, true);
         loadGame(game.pgn, `${game.time_class || "Chess.com game"}`, game);
       };
 
