@@ -109,7 +109,7 @@
     .screen-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
     .screen-share-heading h2 { margin: 0; font-size: 17px; }
     .screen-share-heading p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
-    .screen-share-actions { display: flex; gap: 8px; }
+    .screen-share-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
     .screen-share-status { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
     .screen-preview { display: block; width: 100%; max-height: 70vh; margin-top: 12px; border: 1px solid var(--line); background: #171717; object-fit: contain; }
 
@@ -250,7 +250,7 @@
       <p id="status" class="status" role="status" aria-live="polite"></p>
       <div id="game-picker" class="game-picker"></div>
       <div class="divider">or load a PGN</div>
-      <details>
+      <details id="pgn-details">
         <summary>Paste PGN notation instead</summary>
         <textarea id="pgn-input" placeholder='[Event "Casual Game"]&#10;[White "Player 1"]&#10;[Black "Player 2"]&#10;&#10;1. e4 e5 2. Nf3 Nc6 *'></textarea>
         <button id="load-pgn" class="secondary" type="button">Load PGN</button>
@@ -261,14 +261,15 @@
       <div class="screen-share-heading">
         <div>
           <h2 id="screen-share-title">Watch a browser tab</h2>
-          <p>Choose your Chess.com tab in the browser prompt. The video stays in this page and is not uploaded.</p>
+          <p>Choose your Chess.com tab. Start at move 1, then scroll down and read more as needed. OCR downloads on first use; screen images stay in this page. Review the PGN before analysis.</p>
         </div>
         <div class="screen-share-actions">
           <button id="choose-tab" class="secondary" type="button">Choose a tab</button>
+          <button id="read-screen-moves" class="secondary" type="button" disabled>Read visible moves</button>
           <button id="stop-tab-share" class="quiet hidden" type="button">Stop watching</button>
         </div>
       </div>
-      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">No tab selected. This preview cannot expose the tab’s moves to the engine; load a game link or PGN for analysis.</p>
+      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">No tab selected. Captured frames stay in this page; OCR reads visible notation, not the board pieces.</p>
       <video id="screen-preview" class="screen-preview hidden" autoplay muted playsinline></video>
     </section>
 
@@ -364,6 +365,8 @@
         engineLoad: null,
         analysisToken: 0,
         fullAnalysisRunning: false,
+        ocrLoad: null,
+        screenMoveRows: [],
         selectedGameUrl: "",
         spectatorGameId: null,
         screenStream: null
@@ -382,6 +385,7 @@
         $("#screen-preview").srcObject = null;
         $("#screen-preview").classList.add("hidden");
         $("#stop-tab-share").classList.add("hidden");
+        $("#read-screen-moves").disabled = true;
         $("#choose-tab").textContent = "Choose a tab";
         $("#screen-share-status").textContent = message;
       };
@@ -401,9 +405,11 @@
           });
           const previousStream = state.screenStream;
           state.screenStream = stream;
+          state.screenMoveRows = [];
           $("#screen-preview").srcObject = stream;
           $("#screen-preview").classList.remove("hidden");
           $("#stop-tab-share").classList.remove("hidden");
+          $("#read-screen-moves").disabled = false;
           chooseButton.textContent = "Switch tab";
           if (previousStream) previousStream.getTracks().forEach((track) => track.stop());
           const videoTrack = stream.getVideoTracks()[0];
@@ -425,6 +431,116 @@
             : `Could not start screen sharing: ${error.message}`;
         } finally {
           chooseButton.disabled = false;
+        }
+      };
+
+      const ensureOcr = async () => {
+        if (window.Tesseract) return window.Tesseract;
+        if (state.ocrLoad) return state.ocrLoad;
+        state.ocrLoad = new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+          script.onload = () => {
+            if (window.Tesseract) resolve(window.Tesseract);
+            else reject(new Error("The OCR library loaded without its API."));
+          };
+          script.onerror = () => reject(new Error("Couldn't load OCR. Check your internet connection."));
+          document.head.append(script);
+        }).catch((error) => {
+          state.ocrLoad = null;
+          throw error;
+        });
+        return state.ocrLoad;
+      };
+
+      const normalizeOcrSan = (token) => {
+        let san = token.replace(/^0-0-0/i, "O-O-O").replace(/^0-0/i, "O-O").replace(/X/g, "x");
+        const hasPiece = /^[KQRBN](?:[a-h]?[1-8]?x?[a-h][1-8])/i.test(san);
+        san = san.replace(/[A-H]/g, (file) => file.toLowerCase());
+        if (hasPiece) san = san[0].toUpperCase() + san.slice(1);
+        return san;
+      };
+
+      const screenRowsFromText = (text) => {
+        if (typeof Chess === "undefined") throw new Error("The chess rules library didn't load.");
+        const san = "(?:O-O-O[+#]?|O-O[+#]?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=?[QRBN])?[+#]?)";
+        const rowPattern = new RegExp(`(?:^|\\s)(\\d{1,3})\\s*\\.\\s*(${san})(?:\\s+(${san}))?`, "gi");
+        const rows = [...text.replace(/[|]/g, "1").matchAll(rowPattern)];
+        if (!rows.length) {
+          throw new Error("No move notation was readable. Make the move list larger and clearer, then try again.");
+        }
+        return rows.map((row) => ({
+          number: Number(row[1]),
+          white: normalizeOcrSan(row[2]),
+          black: row[3] ? normalizeOcrSan(row[3]) : ""
+        }));
+      };
+
+      const pgnFromScreenRows = (rows) => {
+        const chess = new Chess();
+        const pgnRows = [];
+        for (const row of rows) {
+          const whiteMove = chess.move(row.white, { sloppy: true });
+          if (!whiteMove) throw new Error(`Couldn't verify White's move ${row.number} (${row.white}). Check the visible move list and try again.`);
+          const blackMove = row.black ? chess.move(row.black, { sloppy: true }) : null;
+          if (row.black && !blackMove) throw new Error(`Couldn't verify Black's move ${row.number} (${row.black}). Check the visible move list and try again.`);
+          pgnRows.push(`${row.number}. ${whiteMove.san}${blackMove ? ` ${blackMove.san}` : ""}`);
+        }
+        return `${pgnRows.join(" ")} *`;
+      };
+
+      const appendScreenRows = (detectedRows) => {
+        const rows = state.screenMoveRows.map((row) => ({ ...row }));
+        if (!rows.length && detectedRows[0].number !== 1) {
+          throw new Error("Start with move 1. Scroll the move list to its beginning and read it first.");
+        }
+        for (const detected of detectedRows) {
+          const existing = rows.find((row) => row.number === detected.number);
+          if (existing) {
+            if (existing.white !== detected.white || (existing.black && detected.black && existing.black !== detected.black)) {
+              throw new Error(`Move ${detected.number} was read differently. Check the move list and read that section again.`);
+            }
+            if (!existing.black && detected.black) existing.black = detected.black;
+            continue;
+          }
+          if (detected.number !== rows.length + 1) {
+            throw new Error(`The screen read skipped move ${rows.length + 1}. Scroll through the move list in order and try again.`);
+          }
+          rows.push(detected);
+        }
+        const pgn = pgnFromScreenRows(rows);
+        state.screenMoveRows = rows;
+        return pgn;
+      };
+
+      const readScreenMoves = async () => {
+        const video = $("#screen-preview");
+        if (!state.screenStream || !video.videoWidth || !video.videoHeight) {
+          $("#screen-share-status").textContent = "Choose a tab and wait for its preview before reading moves.";
+          return;
+        }
+        $("#read-screen-moves").disabled = true;
+        $("#screen-share-status").textContent = "Loading local OCR and reading the visible move list…";
+        try {
+          const ocr = await ensureOcr();
+          const canvas = document.createElement("canvas");
+          const scale = Math.min(2, 2400 / video.videoWidth);
+          canvas.width = Math.round(video.videoWidth * scale);
+          canvas.height = Math.round(video.videoHeight * scale);
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Couldn't prepare the screen image for OCR.");
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const result = await ocr.recognize(canvas, "eng");
+          const pgn = appendScreenRows(screenRowsFromText(result.data.text));
+          $("#pgn-input").value = pgn;
+          $("#pgn-details").open = true;
+          const lastMove = state.screenMoveRows[state.screenMoveRows.length - 1]?.number;
+          $("#screen-share-status").textContent = `Moves read locally through move ${lastMove}. Scroll down to capture more, or review the PGN below and choose Load PGN to analyze it.`;
+          $("#pgn-input").scrollIntoView({ behavior: "smooth", block: "center" });
+        } catch (error) {
+          $("#screen-share-status").textContent = `Couldn't read the screen: ${error.message || String(error)}`;
+        } finally {
+          $("#read-screen-moves").disabled = !state.screenStream;
         }
       };
 
@@ -1122,6 +1238,7 @@
       $("#analyze-game").addEventListener("click", analyzeEveryMove);
       $("#choose-tab").addEventListener("click", chooseTabToWatch);
       $("#stop-tab-share").addEventListener("click", () => stopTabShare());
+      $("#read-screen-moves").addEventListener("click", readScreenMoves);
       $("#first-move").addEventListener("click", () => setCursor(0));
       $("#prev-move").addEventListener("click", () => setCursor(state.cursor - 1));
       $("#next-move").addEventListener("click", () => setCursor(state.cursor + 1));
