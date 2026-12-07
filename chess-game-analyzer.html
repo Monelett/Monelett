@@ -105,6 +105,13 @@
     .spectator-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .spectator-heading h2 { margin: 0; font-size: 16px; }
     .spectator-frame { display: block; width: 100%; height: min(72vw, 600px); min-height: 390px; border: 0; border-radius: 3px; background: #f3f4f6; }
+    .screen-share { margin-bottom: 18px; }
+    .screen-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .screen-share-heading h2 { margin: 0; font-size: 17px; }
+    .screen-share-heading p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+    .screen-share-actions { display: flex; gap: 8px; }
+    .screen-share-status { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+    .screen-preview { display: block; width: 100%; max-height: 70vh; margin-top: 12px; border: 1px solid var(--line); background: #171717; object-fit: contain; }
 
     .game-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 18px 0 14px; }
     .game-heading h2 { margin: 0; font-size: 19px; }
@@ -207,6 +214,7 @@
       .square { font-size: clamp(23px, 10.3vw, 42px); }
       .game-heading { align-items: flex-start; flex-direction: column; }
       .spectator-frame { height: 72vw; min-height: 340px; }
+      .screen-share-heading { align-items: flex-start; flex-direction: column; }
     }
   </style>
 </head>
@@ -247,6 +255,21 @@
         <textarea id="pgn-input" placeholder='[Event "Casual Game"]&#10;[White "Player 1"]&#10;[Black "Player 2"]&#10;&#10;1. e4 e5 2. Nf3 Nc6 *'></textarea>
         <button id="load-pgn" class="secondary" type="button">Load PGN</button>
       </details>
+    </section>
+
+    <section class="card screen-share" aria-labelledby="screen-share-title">
+      <div class="screen-share-heading">
+        <div>
+          <h2 id="screen-share-title">Watch a browser tab</h2>
+          <p>Choose your Chess.com tab in the browser prompt. The video stays in this page and is not uploaded.</p>
+        </div>
+        <div class="screen-share-actions">
+          <button id="choose-tab" class="secondary" type="button">Choose a tab</button>
+          <button id="stop-tab-share" class="quiet hidden" type="button">Stop watching</button>
+        </div>
+      </div>
+      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">No tab selected. Screen sharing only displays the tab; it does not read moves for analysis.</p>
+      <video id="screen-preview" class="screen-preview hidden" autoplay muted playsinline></video>
     </section>
 
     <section id="live-spectator" class="card spectator hidden" aria-label="Chess.com game spectator">
@@ -341,13 +364,67 @@
         engineLoad: null,
         analysisToken: 0,
         selectedGameUrl: "",
-        spectatorGameId: null
+        spectatorGameId: null,
+        screenStream: null
       };
 
       const setStatus = (text, isError = false) => {
         const node = $("#status");
         node.textContent = text;
         node.classList.toggle("error", isError);
+      };
+
+      const stopTabShare = (message = "Screen sharing stopped.") => {
+        const stream = state.screenStream;
+        state.screenStream = null;
+        if (stream) stream.getTracks().forEach((track) => track.stop());
+        $("#screen-preview").srcObject = null;
+        $("#screen-preview").classList.add("hidden");
+        $("#stop-tab-share").classList.add("hidden");
+        $("#choose-tab").textContent = "Choose a tab";
+        $("#screen-share-status").textContent = message;
+      };
+
+      const chooseTabToWatch = async () => {
+        if (!navigator.mediaDevices?.getDisplayMedia) {
+          $("#screen-share-status").textContent = "This browser does not support tab sharing here. Try a current desktop browser and allow screen sharing.";
+          return;
+        }
+        const chooseButton = $("#choose-tab");
+        chooseButton.disabled = true;
+        $("#screen-share-status").textContent = "Select a browser tab in the sharing prompt.";
+        try {
+          const stream = await navigator.mediaDevices.getDisplayMedia({
+            video: { displaySurface: "browser" },
+            audio: false
+          });
+          const previousStream = state.screenStream;
+          state.screenStream = stream;
+          $("#screen-preview").srcObject = stream;
+          $("#screen-preview").classList.remove("hidden");
+          $("#stop-tab-share").classList.remove("hidden");
+          chooseButton.textContent = "Switch tab";
+          if (previousStream) previousStream.getTracks().forEach((track) => track.stop());
+          const videoTrack = stream.getVideoTracks()[0];
+          if (videoTrack) {
+            videoTrack.addEventListener("ended", () => {
+              if (state.screenStream === stream) stopTabShare("Screen sharing ended.");
+            }, { once: true });
+          }
+          try {
+            await $("#screen-preview").play();
+            $("#screen-share-status").textContent = "Watching the selected tab locally. Stop sharing at any time.";
+          } catch (error) {
+            $("#screen-share-status").textContent = `Tab selected, but its preview could not start: ${error.message}`;
+          }
+        } catch (error) {
+          const canceled = error.name === "NotAllowedError" || error.name === "AbortError";
+          $("#screen-share-status").textContent = canceled
+            ? "Screen sharing was canceled; no tab is being watched."
+            : `Could not start screen sharing: ${error.message}`;
+        } finally {
+          chooseButton.disabled = false;
+        }
       };
 
       const engineTabTitle = (lines) => {
@@ -1023,6 +1100,8 @@
       });
       $("#analyze-position").addEventListener("click", analyzePosition);
       $("#analyze-game").addEventListener("click", analyzeEveryMove);
+      $("#choose-tab").addEventListener("click", chooseTabToWatch);
+      $("#stop-tab-share").addEventListener("click", () => stopTabShare());
       $("#first-move").addEventListener("click", () => setCursor(0));
       $("#prev-move").addEventListener("click", () => setCursor(state.cursor - 1));
       $("#next-move").addEventListener("click", () => setCursor(state.cursor + 1));
@@ -1039,6 +1118,7 @@
         }
       });
       window.addEventListener("beforeunload", () => {
+        if (state.screenStream) state.screenStream.getTracks().forEach((track) => track.stop());
         if (state.worker) state.worker.terminate();
         if (state.workerUrl) URL.revokeObjectURL(state.workerUrl);
       });
