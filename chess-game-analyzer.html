@@ -111,9 +111,13 @@
     .screen-share-heading p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
     .screen-share-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
     .screen-share-status { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+    .board-orientation { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+    .board-orientation input { width: auto; margin: 0; }
     .screen-preview-wrap { position: relative; margin-top: 12px; }
     .screen-preview { display: block; width: 100%; max-height: 70vh; border: 1px solid var(--line); background: #171717; object-fit: contain; }
-    .screen-preview-analysis { position: absolute; top: 12px; right: 12px; width: min(320px, 48%); max-height: calc(70vh - 24px); overflow: auto; border: 1px solid #166534; border-radius: 4px; padding: 9px; background: rgb(255 255 255 / 94%); box-shadow: 0 2px 9px rgb(0 0 0 / 24%); font-size: 12px; }
+    .screen-preview.selecting-board { cursor: crosshair; }
+    .board-selection-box { position: absolute; z-index: 2; border: 2px solid #166534; background: rgb(22 101 52 / 12%); pointer-events: none; }
+    .screen-preview-analysis { position: absolute; top: 12px; right: 12px; width: min(320px, 48%); max-height: calc(70vh - 24px); overflow: auto; border: 1px solid #166534; border-radius: 4px; padding: 9px; background: rgb(255 255 255 / 94%); box-shadow: 0 2px 9px rgb(0 0 0 / 24%); font-size: 12px; pointer-events: none; }
     .screen-preview-analysis strong { display: block; margin-bottom: 6px; }
     .screen-preview-moves { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
     .screen-preview-move { display: flex; justify-content: space-between; gap: 8px; border-radius: 2px; padding: 3px 5px; background: linear-gradient(90deg, #f0fdf4, #ffffff); }
@@ -277,17 +281,20 @@
       <div class="screen-share-heading">
         <div>
           <h2 id="screen-share-title">Watch a browser tab</h2>
-          <p>Choose your Chess.com tab once. OCR starts after you allow sharing and checks every 3 seconds. It reads visible move notation, not board pieces. Start at move 1 and scroll the move list as needed. The top-7 overlay appears on this page’s preview, not on Chess.com.</p>
+          <p>Choose your Chess.com tab and drag over its board. Pixel detection compares square changes with the PGN position; OCR can supply that starting position and scan the visible move list. The local top-7 overlay appears on this page’s preview.</p>
         </div>
         <div class="screen-share-actions">
           <button id="choose-tab" class="secondary" type="button">Choose a tab</button>
+          <button id="select-board-area" class="secondary" type="button" disabled>Select board area</button>
           <button id="read-screen-moves" class="secondary" type="button" disabled>Scan now</button>
           <button id="stop-tab-share" class="quiet hidden" type="button">Stop watching</button>
+          <label class="board-orientation"><input id="board-black-at-bottom" type="checkbox"> Black at bottom</label>
         </div>
       </div>
-      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">No tab selected. Automatic scanning requires browser permission and an internet connection to load OCR.</p>
+      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">Allow sharing, select the board area, then show the move list so OCR can establish the position.</p>
       <div class="screen-preview-wrap">
         <video id="screen-preview" class="screen-preview hidden" autoplay muted playsinline></video>
+        <div id="board-selection-box" class="board-selection-box hidden" aria-hidden="true"></div>
         <aside id="screen-preview-analysis" class="screen-preview-analysis hidden" aria-label="Top seven Stockfish moves">
           <strong>Stockfish top 7 · live position</strong>
           <ol id="screen-preview-moves" class="screen-preview-moves"></ol>
@@ -395,6 +402,16 @@
         screenScanTimer: null,
         screenScanBusy: false,
         screenHasMoves: false,
+        screenBoardArea: null,
+        screenBoardFen: null,
+        screenBoardFlipped: false,
+        screenBoardTimer: null,
+        screenLastBoardFeatures: null,
+        screenBoardCanvas: null,
+        screenBoardCandidate: null,
+        screenBoardCandidateCount: 0,
+        selectingBoard: false,
+        boardSelectionStart: null,
         screenGamePgn: "",
         loadedScreenPgn: "",
         queuedScreenPgn: "",
@@ -414,12 +431,24 @@
         const stream = state.screenStream;
         state.screenStream = null;
         if (state.screenScanTimer) clearInterval(state.screenScanTimer);
+        if (state.screenBoardTimer) clearInterval(state.screenBoardTimer);
         state.screenScanTimer = null;
+        state.screenBoardTimer = null;
+        state.screenBoardArea = null;
+        state.screenBoardFen = null;
+        state.screenLastBoardFeatures = null;
+        state.screenBoardCanvas = null;
+        state.screenBoardCandidate = null;
+        state.screenBoardCandidateCount = 0;
+        state.selectingBoard = false;
+        $("#screen-preview").classList.remove("selecting-board");
+        $("#board-selection-box").classList.add("hidden");
         if (stream) stream.getTracks().forEach((track) => track.stop());
         $("#screen-preview").srcObject = null;
         $("#screen-preview").classList.add("hidden");
         $("#screen-preview-analysis").classList.add("hidden");
         $("#stop-tab-share").classList.add("hidden");
+        $("#select-board-area").disabled = true;
         $("#read-screen-moves").disabled = true;
         $("#choose-tab").textContent = "Choose a tab";
         $("#screen-share-status").textContent = message;
@@ -442,6 +471,16 @@
           state.screenStream = stream;
           state.screenMoveRows = [];
           state.screenHasMoves = false;
+          state.screenBoardArea = null;
+          state.screenBoardFen = null;
+          state.screenLastBoardFeatures = null;
+          state.screenBoardCanvas = null;
+          state.screenBoardCandidate = null;
+          state.screenBoardCandidateCount = 0;
+          state.selectingBoard = false;
+          state.boardSelectionStart = null;
+          $("#screen-preview").classList.remove("selecting-board");
+          $("#board-selection-box").classList.add("hidden");
           state.screenGamePgn = "";
           state.loadedScreenPgn = "";
           state.queuedScreenPgn = "";
@@ -449,6 +488,7 @@
           $("#screen-preview").classList.remove("hidden");
           $("#stop-tab-share").classList.remove("hidden");
           $("#read-screen-moves").disabled = false;
+          $("#select-board-area").disabled = false;
           chooseButton.textContent = "Switch tab";
           if (previousStream) previousStream.getTracks().forEach((track) => track.stop());
           const videoTrack = stream.getVideoTracks()[0];
@@ -505,6 +545,253 @@
           throw error;
         });
         return state.ocrWorkerLoad;
+      };
+
+      const videoContentRect = () => {
+        const video = $("#screen-preview");
+        const box = video.getBoundingClientRect();
+        const aspect = video.videoWidth / video.videoHeight;
+        const boxAspect = box.width / box.height;
+        if (aspect > boxAspect) {
+          const height = box.width / aspect;
+          return { left: 0, top: (box.height - height) / 2, width: box.width, height };
+        }
+        const width = box.height * aspect;
+        return { left: (box.width - width) / 2, top: 0, width, height: box.height };
+      };
+
+      const screenPoint = (event) => {
+        const video = $("#screen-preview");
+        const box = video.getBoundingClientRect();
+        const content = videoContentRect();
+        return {
+          x: Math.max(0, Math.min(1, (event.clientX - box.left - content.left) / content.width)),
+          y: Math.max(0, Math.min(1, (event.clientY - box.top - content.top) / content.height))
+        };
+      };
+
+      const updateBoardSelectionBox = (area) => {
+        const video = $("#screen-preview");
+        const wrapper = $(".screen-preview-wrap");
+        const videoBox = video.getBoundingClientRect();
+        const wrapperBox = wrapper.getBoundingClientRect();
+        const content = videoContentRect();
+        const box = $("#board-selection-box");
+        box.style.left = `${videoBox.left - wrapperBox.left + content.left + area.x * content.width}px`;
+        box.style.top = `${videoBox.top - wrapperBox.top + content.top + area.y * content.height}px`;
+        box.style.width = `${area.width * content.width}px`;
+        box.style.height = `${area.height * content.height}px`;
+        box.classList.remove("hidden");
+      };
+
+      const selectBoardArea = () => {
+        if (!state.screenStream) return;
+        state.selectingBoard = !state.selectingBoard;
+        state.boardSelectionStart = null;
+        $("#screen-preview").classList.toggle("selecting-board", state.selectingBoard);
+        $("#screen-preview-analysis").classList.toggle("hidden", state.selectingBoard);
+        if (!state.selectingBoard) {
+          $("#screen-share-status").textContent = state.screenBoardArea
+            ? "Board selection kept. Pixel move detection is active."
+            : "Board selection canceled.";
+          return;
+        }
+        $("#screen-share-status").textContent = "Drag tightly around the 64 squares only; leave coordinate labels and surrounding margins outside the box.";
+      };
+
+      const finishBoardSelection = (start, end) => {
+        const area = {
+          x: Math.min(start.x, end.x),
+          y: Math.min(start.y, end.y),
+          width: Math.abs(end.x - start.x),
+          height: Math.abs(end.y - start.y)
+        };
+        const pixelWidth = area.width * $("#screen-preview").videoWidth;
+        const pixelHeight = area.height * $("#screen-preview").videoHeight;
+        const aspect = pixelWidth / pixelHeight;
+        state.selectingBoard = false;
+        state.boardSelectionStart = null;
+        $("#screen-preview").classList.remove("selecting-board");
+        if (pixelWidth < 160 || pixelHeight < 160 || aspect < 0.82 || aspect > 1.22) {
+          $("#board-selection-box").classList.add("hidden");
+          $("#screen-share-status").textContent = "That selection is too small or not square. Drag tightly around the 64 squares only and try again.";
+          return;
+        }
+        state.screenBoardArea = area;
+        state.screenBoardFlipped = $("#board-black-at-bottom").checked;
+        state.screenLastBoardFeatures = null;
+        state.screenBoardCandidate = null;
+        state.screenBoardCandidateCount = 0;
+        updateBoardSelectionBox(area);
+        if (state.liveScreenMode) $("#screen-preview-analysis").classList.remove("hidden");
+        if (state.screenGamePgn) {
+          const chess = new Chess();
+          chess.load_pgn(state.screenGamePgn, { sloppy: true });
+          state.screenBoardFen = chess.fen();
+        }
+        if (state.screenBoardTimer) clearInterval(state.screenBoardTimer);
+        const stream = state.screenStream;
+        state.screenBoardTimer = setInterval(() => {
+          if (state.screenStream === stream) scanBoardPixels();
+        }, 300);
+        $("#screen-share-status").textContent = state.screenBoardFen
+          ? "Board calibrated. Comparing square pixels with the PGN position every 300 ms."
+          : "Board calibrated. Waiting for OCR to read the game position before matching pixel changes to legal moves.";
+      };
+
+      const boardFrameFeatures = () => {
+        if (!state.screenBoardArea) return null;
+        const video = $("#screen-preview");
+        const source = state.screenBoardArea;
+        if (!state.screenBoardCanvas) {
+          const canvas = document.createElement("canvas");
+          canvas.width = 640;
+          canvas.height = 640;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          if (!context) throw new Error("Couldn't access the shared screen pixels.");
+          state.screenBoardCanvas = { canvas, context };
+        }
+        const { canvas, context } = state.screenBoardCanvas;
+        context.drawImage(
+          video,
+          Math.round(source.x * video.videoWidth),
+          Math.round(source.y * video.videoHeight),
+          Math.round(source.width * video.videoWidth),
+          Math.round(source.height * video.videoHeight),
+          0, 0, canvas.width, canvas.height
+        );
+        const pixels = context.getImageData(0, 0, 640, 640).data;
+        const features = new Uint8Array(64 * 8 * 8 * 3);
+        let output = 0;
+        for (let row = 0; row < 8; row++) {
+          for (let col = 0; col < 8; col++) {
+            for (let sampleY = 0; sampleY < 8; sampleY++) {
+              for (let sampleX = 0; sampleX < 8; sampleX++) {
+                const x = Math.floor((col + 0.18 + (sampleX + 0.5) * 0.64 / 8) * 80);
+                const y = Math.floor((row + 0.18 + (sampleY + 0.5) * 0.64 / 8) * 80);
+                const offset = (y * 640 + x) * 4;
+                features[output++] = pixels[offset];
+                features[output++] = pixels[offset + 1];
+                features[output++] = pixels[offset + 2];
+              }
+            }
+          }
+        }
+        return features;
+      };
+
+      const boardSquareIndex = (square) => {
+        const file = FILES.indexOf(square[0]);
+        const rank = Number(square[1]);
+        const row = state.screenBoardFlipped ? rank - 1 : 8 - rank;
+        const col = state.screenBoardFlipped ? 7 - file : file;
+        return row * 8 + col;
+      };
+
+      const moveSquares = (move) => {
+        const squares = [move.from, move.to];
+        if (move.flags.includes("e")) {
+          squares.push(`${move.to[0]}${Number(move.to[1]) + (move.color === "w" ? -1 : 1)}`);
+        }
+        if (move.flags.includes("k") || move.flags.includes("q")) {
+          const rank = move.color === "w" ? "1" : "8";
+          squares.push(move.flags.includes("k") ? `h${rank}` : `a${rank}`);
+          squares.push(move.flags.includes("k") ? `f${rank}` : `d${rank}`);
+        }
+        return [...new Set(squares)].map(boardSquareIndex);
+      };
+
+      const inferPixelMove = (fen, previous, current) => {
+        const deltas = new Float32Array(64);
+        for (let square = 0; square < 64; square++) {
+          const offset = square * 8 * 8 * 3;
+          let difference = 0;
+          for (let pixel = 0; pixel < 8 * 8 * 3; pixel++) {
+            difference += Math.abs(current[offset + pixel] - previous[offset + pixel]);
+          }
+          deltas[square] = difference / (8 * 8 * 3);
+        }
+        const strongest = Math.max(...deltas);
+        const threshold = Math.max(8, strongest * 0.22);
+        const changed = [...deltas.keys()].filter((square) => deltas[square] >= threshold);
+        const chess = new Chess(fen);
+        const candidates = chess.moves({ verbose: true }).map((move) => {
+          const squares = moveSquares(move);
+          if (changed.length > squares.length + 2) return null;
+          const expected = squares.map((square) => deltas[square]);
+          if (expected.some((value) => value < threshold)) return null;
+          const unexpected = changed.filter((square) => !squares.includes(square));
+          const maxUnexpected = unexpected.reduce((max, square) => Math.max(max, deltas[square]), 0);
+          const minExpected = Math.min(...expected);
+          const confidence = minExpected - maxUnexpected;
+          return confidence >= 6 ? { move, squares, confidence } : null;
+        }).filter(Boolean).sort((a, b) => b.confidence - a.confidence);
+        if (!candidates.length) return null;
+        const best = candidates[0];
+        if (candidates[1] && best.confidence - candidates[1].confidence < 5) return null;
+        if (candidates.some((candidate) =>
+          candidate !== best && candidate.squares.length === best.squares.length &&
+          candidate.squares.every((square) => best.squares.includes(square))
+        )) return null;
+        return best;
+      };
+
+      const appendPixelMove = (move, fen) => {
+        const chess = new Chess(fen);
+        const played = chess.move({ from: move.from, to: move.to, promotion: move.promotion });
+        if (!played) return false;
+        const rows = state.screenMoveRows.map((row) => ({ ...row }));
+        const ply = rows.reduce((count, row) => count + Number(Boolean(row.white)) + Number(Boolean(row.black)), 0);
+        const number = Math.floor(ply / 2) + 1;
+        if (ply % 2 === 0) rows.push({ number, white: played.san, black: "" });
+        else {
+          const row = rows[rows.length - 1];
+          if (!row || row.number !== number || !row.white || row.black) return false;
+          row.black = played.san;
+        }
+        const pgn = pgnFromScreenRows(rows);
+        state.screenMoveRows = rows;
+        state.screenGamePgn = pgn;
+        state.screenBoardFen = chess.fen();
+        state.screenBoardCandidate = null;
+        state.screenBoardCandidateCount = 0;
+        state.screenLastBoardFeatures = boardFrameFeatures();
+        state.screenHasMoves = true;
+        $("#pgn-input").value = pgn;
+        $("#pgn-details").open = true;
+        state.queuedScreenPgn = pgn;
+        $("#screen-share-status").textContent = `Board pixels detected ${played.color === "w" ? "White" : "Black"}’s move ${played.san}. Verifying with Stockfish…`;
+        loadQueuedScreenGame();
+        return true;
+      };
+
+      const scanBoardPixels = () => {
+        if (!state.screenStream || !state.screenBoardArea || state.selectingBoard) return;
+        try {
+          const current = boardFrameFeatures();
+          if (!current) return;
+          if (!state.screenBoardFen || !state.screenLastBoardFeatures) {
+            state.screenLastBoardFeatures = current;
+            return;
+          }
+          const candidate = inferPixelMove(state.screenBoardFen, state.screenLastBoardFeatures, current);
+          if (!candidate) {
+            state.screenBoardCandidate = null;
+            state.screenBoardCandidateCount = 0;
+            return;
+          }
+          const uci = `${candidate.move.from}${candidate.move.to}${candidate.move.promotion || ""}`;
+          if (uci === state.screenBoardCandidate) state.screenBoardCandidateCount++;
+          else {
+            state.screenBoardCandidate = uci;
+            state.screenBoardCandidateCount = 1;
+          }
+          if (state.screenBoardCandidateCount >= 2) appendPixelMove(candidate.move, state.screenBoardFen);
+        } catch (error) {
+          $("#screen-share-status").textContent = `Pixel detection paused: ${error.message || String(error)}`;
+          if (state.screenBoardTimer) clearInterval(state.screenBoardTimer);
+          state.screenBoardTimer = null;
+        }
       };
 
       const normalizeOcrSan = (token) => {
@@ -595,6 +882,12 @@
           if (pgn !== state.screenGamePgn) {
             state.screenGamePgn = pgn;
             state.screenHasMoves = true;
+            const chess = new Chess();
+            chess.load_pgn(pgn, { sloppy: true });
+            state.screenBoardFen = chess.fen();
+            state.screenLastBoardFeatures = null;
+            state.screenBoardCandidate = null;
+            state.screenBoardCandidateCount = 0;
             $("#pgn-input").value = pgn;
             $("#pgn-details").open = true;
             state.queuedScreenPgn = pgn;
@@ -1412,8 +1705,52 @@
       });
       $("#analyze-game").addEventListener("click", analyzeEveryMove);
       $("#choose-tab").addEventListener("click", chooseTabToWatch);
+      $("#select-board-area").addEventListener("click", selectBoardArea);
       $("#stop-tab-share").addEventListener("click", () => stopTabShare());
       $("#read-screen-moves").addEventListener("click", () => scanScreenMoves(true));
+      $("#board-black-at-bottom").addEventListener("change", (event) => {
+        state.screenBoardFlipped = event.currentTarget.checked;
+        state.screenLastBoardFeatures = null;
+        state.screenBoardCandidate = null;
+        state.screenBoardCandidateCount = 0;
+        if (state.screenBoardArea) updateBoardSelectionBox(state.screenBoardArea);
+      });
+      $("#screen-preview").addEventListener("pointerdown", (event) => {
+        if (!state.selectingBoard) return;
+        event.preventDefault();
+        state.boardSelectionStart = screenPoint(event);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        updateBoardSelectionBox({
+          x: state.boardSelectionStart.x,
+          y: state.boardSelectionStart.y,
+          width: 0,
+          height: 0
+        });
+      });
+      $("#screen-preview").addEventListener("pointermove", (event) => {
+        if (!state.selectingBoard || !state.boardSelectionStart) return;
+        const point = screenPoint(event);
+        updateBoardSelectionBox({
+          x: Math.min(state.boardSelectionStart.x, point.x),
+          y: Math.min(state.boardSelectionStart.y, point.y),
+          width: Math.abs(point.x - state.boardSelectionStart.x),
+          height: Math.abs(point.y - state.boardSelectionStart.y)
+        });
+      });
+      $("#screen-preview").addEventListener("pointerup", (event) => {
+        if (!state.selectingBoard || !state.boardSelectionStart) return;
+        const start = state.boardSelectionStart;
+        const end = screenPoint(event);
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+        finishBoardSelection(start, end);
+      });
+      $("#screen-preview").addEventListener("pointercancel", () => {
+        state.boardSelectionStart = null;
+        state.selectingBoard = false;
+        $("#screen-preview").classList.remove("selecting-board");
+        $("#board-selection-box").classList.add("hidden");
+        $("#screen-share-status").textContent = "Board selection canceled.";
+      });
       $("#first-move").addEventListener("click", () => setCursor(0));
       $("#prev-move").addEventListener("click", () => setCursor(state.cursor - 1));
       $("#next-move").addEventListener("click", () => setCursor(state.cursor + 1));
@@ -1431,6 +1768,8 @@
       });
       window.addEventListener("beforeunload", () => {
         if (state.ocrWorker) void state.ocrWorker.terminate();
+        if (state.screenScanTimer) clearInterval(state.screenScanTimer);
+        if (state.screenBoardTimer) clearInterval(state.screenBoardTimer);
         if (state.screenStream) state.screenStream.getTracks().forEach((track) => track.stop());
         if (state.worker) state.worker.terminate();
         if (state.workerUrl) URL.revokeObjectURL(state.workerUrl);
