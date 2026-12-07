@@ -100,6 +100,10 @@
     .game-link-help { margin-top: 9px; }
     .game-link-help[hidden] { display: none; }
     .game-link-help input { margin-top: 7px; }
+    .spectator { margin: 0 0 20px; overflow: hidden; }
+    .spectator-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .spectator-heading h2 { margin: 0; font-size: 16px; }
+    .spectator-frame { display: block; width: 100%; height: min(72vw, 600px); min-height: 390px; border: 0; border-radius: 9px; background: #101712; }
 
     .game-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 18px 0 14px; }
     .game-heading h2 { margin: 0; font-size: 18px; }
@@ -219,7 +223,7 @@
 
     <section class="import-panel" aria-labelledby="import-title">
       <h2 class="import-title" id="import-title">Load a Chess.com game</h2>
-      <p class="help">Paste a Chess.com player profile link to browse recent games, or a game link with the player's username below.</p>
+      <p class="help">Paste a Chess.com game link to open its spectator board, or a player profile link to browse recent public games. Engine analysis uses the game’s PGN.</p>
       <form id="link-form">
         <div class="import-row">
           <input id="chess-link" type="text" inputmode="url" autocapitalize="none" required placeholder="https://www.chess.com/member/username or /game/live/..." aria-label="Chess.com profile or game link">
@@ -241,6 +245,15 @@
         <textarea id="pgn-input" placeholder='[Event "Casual Game"]&#10;[White "Player 1"]&#10;[Black "Player 2"]&#10;&#10;1. e4 e5 2. Nf3 Nc6 *'></textarea>
         <button id="load-pgn" class="secondary" type="button">Load PGN</button>
       </details>
+    </section>
+
+    <section id="live-spectator" class="card spectator hidden" aria-label="Chess.com game spectator">
+      <div class="spectator-heading">
+        <h2>Chess.com spectator</h2>
+        <a id="open-chess-game" class="secondary" target="_blank" rel="noopener noreferrer">Open on Chess.com</a>
+      </div>
+      <iframe id="spectator-frame" class="spectator-frame" title="Chess.com game spectator" allowtransparency="true" loading="lazy"></iframe>
+      <p class="footnote">This is Chess.com’s embedded board. Completed games can also be loaded below for move-by-move engine analysis.</p>
     </section>
 
     <section id="game-section" class="hidden">
@@ -325,7 +338,8 @@
         pending: null,
         engineLoad: null,
         analysisToken: 0,
-        selectedGameUrl: ""
+        selectedGameUrl: "",
+        spectatorGameId: null
       };
 
       const setStatus = (text, isError = false) => {
@@ -334,10 +348,11 @@
         node.classList.toggle("error", isError);
       };
 
-      const engineTabTitle = (side, lines) => [
-        side,
-        ...lines.slice(0, 5).map((line) => line.sans?.[0]).filter(Boolean)
-      ].join(".");
+      const engineTabTitle = (lines) => {
+        const moves = lines.slice(0, 5).map((line) => line.sans?.[0]).filter(Boolean);
+        while (moves.length > 2 && moves.join(".").length > 32) moves.pop();
+        return moves.join(".") || "Chessboard";
+      };
 
       const chessComUsername = (value) => {
         const trimmed = value.trim();
@@ -360,6 +375,25 @@
         } catch {
           return null;
         }
+      };
+
+      const showSpectator = (gameUrl) => {
+        const game = gameRefFromUrl(gameUrl);
+        if (!game) return false;
+        const chessUrl = new URL(gameUrl);
+        state.spectatorGameId = game.id;
+        $("#live-spectator").classList.remove("hidden");
+        $("#spectator-frame").src = `https://www.chess.com/emboard?id=${encodeURIComponent(game.id)}`;
+        $("#open-chess-game").href = chessUrl.href;
+        $("#live-spectator").scrollIntoView({ behavior: "smooth", block: "start" });
+        return true;
+      };
+
+      const hideSpectator = () => {
+        state.spectatorGameId = null;
+        $("#live-spectator").classList.add("hidden");
+        $("#spectator-frame").removeAttribute("src");
+        $("#open-chess-game").removeAttribute("href");
       };
 
       const tryDirectGameExport = async ({ type, id }) => {
@@ -417,6 +451,8 @@
         $("#game-link-help").hidden = true;
         setStatus("Looking up games on Chess.com…");
         const directGame = gameRefFromUrl(linkValue);
+        if (directGame) showSpectator(linkValue);
+        else hideSpectator();
         const username = usernameOverride.trim() || chessComUsername(linkValue);
         if (directGame && !username) {
           setStatus("Trying Chess.com's direct game export…");
@@ -471,6 +507,7 @@
 
       const loadChessComGame = async (game) => {
         if (!game.pgn) throw new Error("Chess.com did not include PGN notation for this game.");
+        if (game.url) showSpectator(game.url);
         loadGame(game.pgn, `${game.time_class || "Chess.com game"}`, game);
       };
 
@@ -669,7 +706,7 @@
         if (bestEntry?.topMoves) {
           renderBestMoves(bestEntry.topMoves, playedMove, entry?.grade, bestTurn);
         } else {
-          document.title = `${bestTurn}.Analyzing`;
+          document.title = "Chessboard";
           $("#best-list").innerHTML = '<div class="empty-state">Click a move, then compare it with the engine&rsquo;s top 5 choices.</div>';
         }
       };
@@ -788,8 +825,8 @@
         return sans;
       };
 
-      const renderBestMoves = (lines, playedMove = null, playedGrade = null, side = "White") => {
-        document.title = engineTabTitle(side, lines);
+      const renderBestMoves = (lines, playedMove = null, playedGrade = null) => {
+        document.title = engineTabTitle(lines);
         const fragment = document.createDocumentFragment();
         lines.slice(0, 5).forEach((line, index) => {
           const row = document.createElement("div");
@@ -869,8 +906,7 @@
             showEvaluation(state.evaluations[cursor].score);
           }
           const playedMove = cursor > 0 ? state.moves[cursor - 1] : null;
-          const side = fen.split(" ")[1] === "w" ? "White" : "Black";
-          renderBestMoves(topMoves, playedMove, state.evaluations[cursor]?.grade, side);
+          renderBestMoves(topMoves, playedMove, state.evaluations[cursor]?.grade);
           $("#engine-status").textContent = "Analysis complete · Stockfish 10 · depth 12.";
         } catch (error) {
           $("#engine-status").textContent = error.message;
@@ -944,6 +980,7 @@
       });
       $("#load-pgn").addEventListener("click", () => {
         try {
+          hideSpectator();
           loadGame($("#pgn-input").value, "PGN game");
           setStatus("");
         } catch (error) {
@@ -959,6 +996,13 @@
       $("#flip-board").addEventListener("click", () => {
         state.flipped = !state.flipped;
         renderBoard(state.positions[state.cursor]);
+      });
+      window.addEventListener("message", (event) => {
+        if (event.origin !== "https://www.chess.com" || event.data?.id !== state.spectatorGameId) return;
+        const height = Number(event.data.frameHeight);
+        if (Number.isFinite(height) && height >= 300 && height <= 1200) {
+          $("#spectator-frame").style.height = `${height + 37}px`;
+        }
       });
       window.addEventListener("beforeunload", () => {
         if (state.worker) state.worker.terminate();
