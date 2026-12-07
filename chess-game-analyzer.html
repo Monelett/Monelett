@@ -268,7 +268,7 @@
           <button id="stop-tab-share" class="quiet hidden" type="button">Stop watching</button>
         </div>
       </div>
-      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">No tab selected. Screen sharing only displays the tab; it does not read moves for analysis.</p>
+      <p id="screen-share-status" class="screen-share-status" role="status" aria-live="polite">No tab selected. This preview cannot expose the tab’s moves to the engine; load a game link or PGN for analysis.</p>
       <video id="screen-preview" class="screen-preview hidden" autoplay muted playsinline></video>
     </section>
 
@@ -363,6 +363,7 @@
         pending: null,
         engineLoad: null,
         analysisToken: 0,
+        fullAnalysisRunning: false,
         selectedGameUrl: "",
         spectatorGameId: null,
         screenStream: null
@@ -671,6 +672,8 @@
         renderMoves();
         renderPosition();
         $("#game-section").scrollIntoView({ behavior: "smooth", block: "start" });
+        $("#engine-status").textContent = "Loading Stockfish and finding the best moves…";
+        void analyzePosition();
       };
 
       const renderBoard = (fen) => {
@@ -825,6 +828,10 @@
       const setCursor = (cursor) => {
         state.cursor = Math.max(0, Math.min(state.moves.length, cursor));
         renderPosition();
+        const searchCursor = Math.max(0, state.cursor - 1);
+        if (state.engineReady && !state.pending && !state.evaluations[searchCursor]?.topMoves) {
+          void analyzePosition();
+        }
       };
 
       const gradeMove = (loss) => {
@@ -895,6 +902,12 @@
           const index = multipvMatch ? Number(multipvMatch[1]) - 1 : 0;
           const score = info[2] === "mate" ? { mate: Number(info[3]), cp: Number(info[3]) > 0 ? 100000 : -100000 } : { mate: null, cp: Number(info[3]) };
           pending.lines[index] = { score, pv: info[4].trim(), depth };
+          if (pending.multipv > 1) {
+            const currentLines = pending.lines
+              .filter(Boolean)
+              .map((engineLine) => ({ sans: pvToSan(pending.fen, engineLine.pv) }));
+            document.title = engineTabTitle(currentLines);
+          }
           return;
         }
         if (line.startsWith("bestmove")) {
@@ -912,6 +925,8 @@
         }, 60000);
         state.pending = {
           kind: "search",
+          fen,
+          multipv,
           lines: [],
           resolve: (value) => { clearTimeout(timeout); resolve(value); },
           reject: (error) => { clearTimeout(timeout); reject(error); }
@@ -995,7 +1010,9 @@
         const searchCursor = Math.max(0, cursor - 1);
         const fen = state.positions[searchCursor];
         $("#analyze-position").disabled = true;
+        if (!state.fullAnalysisRunning) $("#analyze-game").disabled = true;
         $("#engine-status").textContent = "Analyzing this position…";
+        document.title = "Chessboard";
         try {
           await ensureEngine();
           const result = await engineSearch(fen, 5, 12);
@@ -1023,11 +1040,13 @@
           $("#engine-status").textContent = error.message;
         } finally {
           $("#analyze-position").disabled = false;
+          if (!state.fullAnalysisRunning) $("#analyze-game").disabled = false;
         }
       };
 
       const analyzeEveryMove = async () => {
         if (!state.game) return;
+        state.fullAnalysisRunning = true;
         const token = ++state.analysisToken;
         $("#analyze-game").disabled = true;
         $("#engine-status").textContent = "Preparing Stockfish…";
@@ -1070,6 +1089,7 @@
         } catch (error) {
           $("#engine-status").textContent = error.message;
         } finally {
+          state.fullAnalysisRunning = false;
           if (token === state.analysisToken) $("#analyze-game").disabled = false;
         }
       };
