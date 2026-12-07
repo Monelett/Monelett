@@ -29,7 +29,7 @@
       min-height: 100vh;
       background: var(--bg);
       color: var(--text);
-      font: 15px/1.5 Arial, Helvetica, sans-serif;
+      font: 15px/1.5 "Trebuchet MS", "Segoe UI", sans-serif;
     }
 
     button, input, textarea { font: inherit; }
@@ -384,7 +384,11 @@
           const gameIndex = segments.map((part) => part.toLowerCase()).lastIndexOf("game");
           if (gameIndex >= 0) {
             const next = segments[gameIndex + 1] || "";
-            if (/^\d+$/.test(next)) return { type: "live", id: next, url };
+            if (/^\d+$/.test(next)) {
+              const canonicalUrl = new URL(`https://www.chess.com/game/live/${next}`);
+              canonicalUrl.search = url.search;
+              return { type: "live", id: next, url: canonicalUrl };
+            }
             const type = next.toLowerCase();
             const id = segments[gameIndex + 2] || "";
             if (["live", "daily", "play"].includes(type) && /^\d+$/.test(id)) {
